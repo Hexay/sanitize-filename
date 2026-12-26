@@ -135,6 +135,11 @@ pub fn sanitize_with_options<'a, S: Into<Cow<'a, str>>>(
             end -= 1;
         }
 
+        // The cut can move a dot or space to the end.
+        if windows {
+            end = name[..end].trim_end_matches([' ', '.']).len();
+        }
+
         match name {
             Cow::Borrowed(s) => {
                 name = Cow::Borrowed(&s[..end]);
@@ -143,6 +148,10 @@ pub fn sanitize_with_options<'a, S: Into<Cow<'a, str>>>(
                 s.truncate(end);
                 name = Cow::Owned(s);
             }
+        }
+
+        if windows && is_windows_reserved(&name) {
+            name = replacement.into();
         }
     }
 
@@ -449,5 +458,37 @@ mod tests {
                 }
             ));
         }
+    }
+
+    #[test]
+    fn truncated_name_has_no_windows_trailing() {
+        let options = || Options {
+            windows: true,
+            truncate: true,
+            replacement: "_",
+        };
+        let check = OptionsForCheck {
+            windows: true,
+            truncate: true,
+        };
+        let a = "a".repeat(253);
+        let spaces = " ".repeat(300);
+
+        for (name, expected) in [
+            (format!("{a} . txt"), a.as_str()),
+            (format!("{a}aaaa"), &format!("{a}aa")),
+            (format!("con{spaces}txt"), "_"),
+        ] {
+            let sanitized = sanitize_with_options(name, options());
+            assert_eq!(sanitized, expected);
+            assert!(is_sanitized_with_options(sanitized, check.clone()));
+        }
+
+        let not_windows = Options {
+            windows: false,
+            ..options()
+        };
+        let name = format!("{a} . txt");
+        assert_eq!(sanitize_with_options(&name, not_windows), format!("{a} ."));
     }
 }
